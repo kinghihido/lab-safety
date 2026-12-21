@@ -1,4 +1,4 @@
-/* 实验室安全与防护 · 背诵 + 滚动小测 */
+/* 实验室安全与防护 · 背诵 + 简答自测 */
 (function(){
 "use strict";
 
@@ -38,7 +38,7 @@ if (clozeBtn){
   });
 }
 
-/* ---------- quiz ---------- */
+/* ---------- short-answer quiz ---------- */
 var dataEl = document.getElementById("quizdata");
 if (!dataEl) return;
 var QUIZ = JSON.parse(dataEl.textContent);
@@ -51,55 +51,62 @@ var state = [];
 function esc(s){
   return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 }
+function fmt(s){
+  return esc(s).replace(/\*\*(.+?)\*\*/g, '<strong class="kw">$1</strong>');
+}
 
 function render(){
   listEl.innerHTML = "";
-  state = QUIZ.map(function(){ return {answered:false, chosen:-1, correct:false}; });
+  state = QUIZ.map(function(){ return {shown:false, mark:0}; }); /* mark: 0未标 1会了 2没会 */
   QUIZ.forEach(function(q, i){
     var card = document.createElement("div");
     card.className = "qcard";
     card.id = "q" + i;
-    var opts = q.options.map(function(o, j){
-      var tag = q.type === "judge" ? (j===0?"√":"×") : String.fromCharCode(65+j);
-      return '<button class="opt" data-i="'+i+'" data-j="'+j+'"><span class="tag">'+tag+'</span><span>'+esc(o)+'</span></button>';
-    }).join("");
     card.innerHTML =
       '<div class="qhead"><span class="qno">'+(i+1)+'</span>'+
-      '<span class="qtype">'+(q.type==="judge"?"判断":"单选")+'</span>'+
       '<span class="qtext">'+esc(q.q)+'</span></div>'+
-      '<div class="opts">'+opts+'</div>'+
-      '<div class="verdict"></div>';
+      '<div class="qctl"><button class="reveal" data-i="'+i+'">显示答案</button>'+
+      '<span class="markbtns"><button class="mark got" data-i="'+i+'" data-m="1">会了</button>'+
+      '<button class="mark miss" data-i="'+i+'" data-m="2">没会</button></span>'+
+      '<span class="markstate"></span></div>'+
+      '<div class="ans">'+fmt(q.a)+'</div>';
     listEl.appendChild(card);
   });
-  listEl.querySelectorAll(".opt").forEach(function(btn){
-    btn.addEventListener("click", function(){ answer(+btn.dataset.i, +btn.dataset.j); });
+  listEl.querySelectorAll(".reveal").forEach(function(btn){
+    btn.addEventListener("click", function(){ toggleAns(+btn.dataset.i); });
+  });
+  listEl.querySelectorAll(".mark").forEach(function(btn){
+    btn.addEventListener("click", function(){ mark(+btn.dataset.i, +btn.dataset.m); });
   });
   summaryEl.classList.remove("on");
   updateProgress();
 }
 
-function answer(i, j){
+function toggleAns(i, force){
   var st = state[i];
-  if (st.answered) return;
-  st.answered = true; st.chosen = j; st.correct = (j === QUIZ[i].answer);
+  st.shown = (force === undefined) ? !st.shown : force;
   var card = document.getElementById("q"+i);
-  card.classList.add("answered");
-  var opts = card.querySelectorAll(".opt");
-  opts[QUIZ[i].answer].classList.add("right");
-  if (!st.correct) opts[j].classList.add("wrong");
-  var v = card.querySelector(".verdict");
-  v.className = "verdict " + (st.correct ? "good" : "bad");
-  v.innerHTML = (st.correct ? '<b class="ok">回答正确</b>　' : '<b class="bad">回答错误</b>　正确答案：'+
-      (QUIZ[i].type==="judge" ? (QUIZ[i].answer===0?"正确":"错误") : String.fromCharCode(65+QUIZ[i].answer))+
-      '　') + '<span class="exp">'+esc(QUIZ[i].explain)+'</span>';
+  card.classList.toggle("shown", st.shown);
+  card.querySelector(".reveal").textContent = st.shown ? "收起答案" : "显示答案";
+}
+
+function mark(i, m){
+  var st = state[i];
+  st.mark = (st.mark === m) ? 0 : m;
+  var card = document.getElementById("q"+i);
+  card.classList.toggle("got", st.mark === 1);
+  card.classList.toggle("miss", st.mark === 2);
+  card.querySelector(".mark.got").classList.toggle("on", st.mark === 1);
+  card.querySelector(".mark.miss").classList.toggle("on", st.mark === 2);
+  card.querySelector(".markstate").textContent = st.mark === 1 ? "已标：会了" : (st.mark === 2 ? "已标：没会" : "");
   updateProgress();
-  if (state.every(function(s){ return s.answered; })) finish();
+  if (state.every(function(s){ return s.mark !== 0; })) finish();
 }
 
 function updateProgress(){
-  var done = state.filter(function(s){ return s.answered; }).length;
-  var ok = state.filter(function(s){ return s.correct; }).length;
-  var bad = done - ok;
+  var done = state.filter(function(s){ return s.mark !== 0; }).length;
+  var ok = state.filter(function(s){ return s.mark === 1; }).length;
+  var bad = state.filter(function(s){ return s.mark === 2; }).length;
   document.getElementById("qpDone").textContent = done;
   document.getElementById("qpTotal").textContent = QUIZ.length;
   document.getElementById("qpOk").textContent = ok;
@@ -108,22 +115,21 @@ function updateProgress(){
 }
 
 function finish(){
-  var ok = state.filter(function(s){ return s.correct; }).length;
+  var ok = state.filter(function(s){ return s.mark === 1; }).length;
   var total = QUIZ.length;
   var pct = Math.round(ok/total*100);
   var msg;
-  if (pct === 100) msg = "全对！这章可以自信上考场了。";
-  else if (pct >= 85) msg = "掌握得很好，把错题的解析再读一遍就稳了。";
-  else if (pct >= 60) msg = "及格线以上，建议回笔记把错题对应的小节重背一遍。";
-  else msg = "别急，先回「背诵笔记」开挖空模式过一遍，再来刷错题。";
-  document.getElementById("qsScore").innerHTML = ok + '<small> / ' + total + '</small>';
+  if (pct === 100) msg = "全部会了！这章可以自信上考场了。";
+  else if (pct >= 85) msg = "掌握得很好，把「没会」的几题答案再背一遍就稳了。";
+  else if (pct >= 60) msg = "大半会了，建议回笔记把「没会」题目对应的小节重背一遍。";
+  else msg = "别急，先回「背诵笔记」开挖空模式过一遍，再来只复习没会的。";
+  document.getElementById("qsScore").innerHTML = ok + '<small> / ' + total + ' 会了</small>';
   document.getElementById("qsMsg").textContent = msg;
-  var wrongBtn = document.getElementById("qsWrong");
-  var wrongIdx = state.map(function(s,i){ return s.correct ? -1 : i; }).filter(function(i){ return i>=0; });
-  wrongBtn.style.display = wrongIdx.length ? "" : "none";
-  wrongBtn.textContent = "重做错题（" + wrongIdx.length + "）";
+  var missBtn = document.getElementById("qsWrong");
+  var missIdx = state.map(function(s,i){ return s.mark === 2 ? i : -1; }).filter(function(i){ return i>=0; });
+  missBtn.style.display = missIdx.length ? "" : "none";
+  missBtn.textContent = "只复习没会的（" + missIdx.length + "）";
   summaryEl.classList.add("on");
-  /* best score */
   try{
     var prev = JSON.parse(localStorage.getItem(KEY) || "null");
     if (!prev || ok > prev.ok) localStorage.setItem(KEY, JSON.stringify({ok:ok, total:total, ts:Date.now()}));
@@ -131,24 +137,39 @@ function finish(){
   summaryEl.scrollIntoView({behavior:"smooth", block:"center"});
 }
 
-var restartBtn = document.getElementById("qsRestart");
-if (restartBtn) restartBtn.addEventListener("click", function(){
-  render();
-  document.getElementById("q0").scrollIntoView({behavior:"smooth"});
-});
-var wrongBtn = document.getElementById("qsWrong");
-if (wrongBtn) wrongBtn.addEventListener("click", function(){
-  var wrongIdx = state.map(function(s,i){ return s.correct ? -1 : i; }).filter(function(i){ return i>=0; });
-  wrongIdx.forEach(function(i){
-    state[i] = {answered:false, chosen:-1, correct:false};
+function resetCards(idx){
+  idx.forEach(function(i){
+    state[i] = {shown:false, mark:0};
     var card = document.getElementById("q"+i);
-    card.classList.remove("answered");
-    card.querySelectorAll(".opt").forEach(function(o){ o.classList.remove("right","wrong"); });
-    card.querySelector(".verdict").className = "verdict";
+    card.classList.remove("shown","got","miss");
+    card.querySelector(".reveal").textContent = "显示答案";
+    card.querySelector(".mark.got").classList.remove("on");
+    card.querySelector(".mark.miss").classList.remove("on");
+    card.querySelector(".markstate").textContent = "";
   });
   summaryEl.classList.remove("on");
   updateProgress();
-  document.getElementById("q"+wrongIdx[0]).scrollIntoView({behavior:"smooth"});
+}
+
+var restartBtn = document.getElementById("qsRestart");
+if (restartBtn) restartBtn.addEventListener("click", function(){
+  resetCards(state.map(function(_,i){ return i; }));
+  document.getElementById("q0").scrollIntoView({behavior:"smooth"});
+});
+var missBtn = document.getElementById("qsWrong");
+if (missBtn) missBtn.addEventListener("click", function(){
+  var missIdx = state.map(function(s,i){ return s.mark === 2 ? i : -1; }).filter(function(i){ return i>=0; });
+  if (!missIdx.length) return;
+  resetCards(missIdx);
+  document.getElementById("q"+missIdx[0]).scrollIntoView({behavior:"smooth"});
+});
+var showAllAns = document.getElementById("showAllAns");
+if (showAllAns) showAllAns.addEventListener("click", function(){
+  state.forEach(function(_,i){ toggleAns(i, true); });
+});
+var hideAllAns = document.getElementById("hideAllAns");
+if (hideAllAns) hideAllAns.addEventListener("click", function(){
+  state.forEach(function(_,i){ toggleAns(i, false); });
 });
 
 render();
